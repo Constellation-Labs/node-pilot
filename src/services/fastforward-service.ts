@@ -99,6 +99,13 @@ export class FastforwardService {
                 clm.debug('FALLBACK: Fetching latest snapshot from cluster: ' + chalk.cyan(url));
                 return fetch(url).then(res => res.json()).then(processResult)
             })
+            .catch(() => {
+                const {type} = configStore.getNetworkInfo();
+                const {CL_L0_PEER_HTTP_HOST, CL_L0_PEER_HTTP_PORT} = configStore.getEnvNetworkInfo(type);
+                const url = `http://${CL_L0_PEER_HTTP_HOST}:${CL_L0_PEER_HTTP_PORT}/global-snapshots/latest/combined`;
+                clm.debug('FALLBACK: Fetching latest snapshot from source node: ' + chalk.cyan(url));
+                return fetch(url).then(res => res.json()).then(processResult)
+            })
     }
 
     private async fetchSnapshot(ordinal: number): Promise<string> {
