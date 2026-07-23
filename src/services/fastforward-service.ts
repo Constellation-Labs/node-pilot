@@ -2,6 +2,7 @@
 import {serializeBrotli} from "@stardust-collective/dag4-keystore";
 import chalk from "chalk";
 import fs from "node:fs";
+import http from "node:http";
 import 'json-bigint-patch';
 import path from "node:path";
 
@@ -11,6 +12,24 @@ import {promptHelper} from "../helpers/prompt-helper.js";
 import {shellService} from "./shell-service.js";
 
 const CHUNK_SIZE = 20_000;
+
+// Some Tessellation L0 nodes emit a response with BOTH Content-Length and
+// Transfer-Encoding, which is illegal HTTP/1.1 and makes undici (global fetch)
+// hard-abort with an HTTPParserError. Browsers tolerate it by ignoring
+// Content-Length; Node's core http parser will too with insecureHTTPParser.
+// Scope this leniency to the direct source-node fallback only — never the LB.
+function fetchJsonLenient(url: string): Promise<any> {
+    return new Promise((resolve, reject) => {
+        http.get(url, {insecureHTTPParser: true}, (res) => {
+            let body = '';
+            res.setEncoding('utf8');
+            res.on('data', (c) => { body += c; });
+            res.on('end', () => {
+                try { resolve(JSON.parse(body)); } catch (error) { reject(error); }
+            });
+        }).on('error', reject);
+    });
+}
 
 export class FastforwardService {
 
@@ -104,7 +123,7 @@ export class FastforwardService {
                 const {CL_L0_PEER_HTTP_HOST, CL_L0_PEER_HTTP_PORT} = configStore.getEnvNetworkInfo(type);
                 const url = `http://${CL_L0_PEER_HTTP_HOST}:${CL_L0_PEER_HTTP_PORT}/global-snapshots/latest/combined`;
                 clm.debug('FALLBACK: Fetching latest snapshot from source node: ' + chalk.cyan(url));
-                return fetch(url).then(res => res.json()).then(processResult)
+                return fetchJsonLenient(url).then(processResult)
             })
     }
 
