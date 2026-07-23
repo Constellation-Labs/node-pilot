@@ -8,7 +8,6 @@ import path from "node:path";
 
 import {clm} from "../clm.js";
 import {configStore} from "../config-store.js";
-import {promptHelper} from "../helpers/prompt-helper.js";
 import {shellService} from "./shell-service.js";
 
 const CHUNK_SIZE = 20_000;
@@ -18,7 +17,7 @@ const CHUNK_SIZE = 20_000;
 // hard-abort with an HTTPParserError. Browsers tolerate it by ignoring
 // Content-Length; Node's core http parser will too with insecureHTTPParser.
 // Scope this leniency to the direct source-node fallback only — never the LB.
-function fetchJsonLenient(url: string): Promise<any> {
+function fetchJsonLenient(url: string): Promise<{value: {ordinal: number}}[]> {
     return new Promise((resolve, reject) => {
         http.get(url, {insecureHTTPParser: true}, (res) => {
             let body = '';
