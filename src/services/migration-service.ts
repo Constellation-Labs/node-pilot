@@ -21,10 +21,15 @@ import {systemdService} from "./systemd-service.js";
  *   are baked into the image or read at container start. The framework
  *   will leave the cluster, stop the node, run the body, rebuild the
  *   image, and restart.
+ * - Set rebuild: false (with requiresNodeRestart) for an env-only change
+ *   that doesn't alter image content. The framework skips the image
+ *   rebuild and instead restarts via dockerUp — which regenerates the
+ *   per-layer env files and brings the node back up on the new values.
  */
 
 type Migration = {
     description: string;
+    rebuild?: boolean;
     requiresNodeRestart?: boolean;
     run: () => Promise<void> | void;
 };
@@ -63,6 +68,20 @@ const migrations: Record<string, Migration> = {
             // Re-copy the bundled hypergraph project — the new Dockerfile pins
             // health-check@0.0.40 — so the image rebuild that follows (driven by
             // requiresNodeRestart) bakes in the updated notify server.
+            projectHelper.upgradeHypergraph();
+        }
+    },
+
+    '0.26.0-0': {
+        description: 'point testnet L0 peer at its new host; refresh env and restart without an image rebuild',
+        rebuild: false,
+        requiresNodeRestart: true,
+        async run() {
+            // Re-copy the bundled hypergraph project and re-import network.env,
+            // overwriting the old CL_L0_PEER_HTTP_HOST/CL_GLOBAL_L0_PEER_HOST with
+            // the new host. The rebuild-less restart that follows (rebuild: false)
+            // regenerates the per-layer env files and brings the node back up on
+            // the new peer.
             projectHelper.upgradeHypergraph();
         }
     }
@@ -132,10 +151,18 @@ async function runMigration(key: string, migration: Migration) {
         await migration.run();
 
         if (wasRunning) {
-            clm.preStep('Rebuilding container with refreshed Dockerfile...');
-            await dockerService.dockerBuild();
-            clm.preStep('Restarting node...');
-            await dockerService.dockerRestartAll();
+            if (migration.rebuild === false) {
+                // Env-only change: no image content changed. dockerUp regenerates
+                // the per-layer env files and brings the node back up on the new
+                // values — no rebuild needed.
+                clm.preStep('Restarting node with refreshed env...');
+                await dockerService.dockerUp();
+            } else {
+                clm.preStep('Rebuilding container with refreshed Dockerfile...');
+                await dockerService.dockerBuild();
+                clm.preStep('Restarting node...');
+                await dockerService.dockerRestartAll();
+            }
         }
     } finally {
         pilotManager.setIsRestarting(0);
